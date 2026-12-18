@@ -1,0 +1,61 @@
+name: Publish SSPACE
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  issues:
+    types: [opened]
+permissions: {}
+jobs:
+  edit:
+    if: github.event_name == 'issues' && github.event.issue.title == '[SSPACE] Publish' && github.event.issue.user.type == 'User'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Require an authorized editor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .permission)
+          case "$role" in admin|write|maintain) ;; *) exit 1 ;; esac
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Validate and apply text only
+        run: |
+          node .github/update.mjs
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add content.json
+          git diff --cached --quiet || git commit -m "Publish text from issue #${{ github.event.issue.number }}"
+          git push origin HEAD:main
+  deploy:
+    needs: edit
+    if: always() && !cancelled() && (github.event_name != 'issues' || needs.edit.result == 'success')
+    concurrency:
+      group: sspace-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Stage static website only
+        run: |
+          mkdir site
+          cp -R _next assets *.html *.txt favicon.ico content.json site/
+          node -e 'JSON.parse(require("node:fs").readFileSync("site/content.json"))'
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: publish
