@@ -47,6 +47,10 @@ if (
 ) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   const current = JSON.parse(readFileSync("content.json", "utf8"));
-  const result = patch(current, event.issue.body);
+  const body =
+    process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
+      ? event.inputs.changes
+      : event.issue.body;
+  const result = patch(current, body);
   writeFileSync("content.json", JSON.stringify(result, null, 2) + "\n");
 }
